@@ -1,0 +1,8 @@
+{
+  "name": "m-connections",
+  "version": "1.0.0",
+  "description": "MCP servers (Sentry, Bitbucket) started with secrets from one place (~/.config/magik/*.env): the token stays out of ~/.claude.json, pinned server versions, automatic Node selection.",
+  "author": {
+    "name": "magik092"
+  }
+}

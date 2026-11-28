@@ -1,0 +1,8 @@
+{
+  "name": "m-jira",
+  "version": "1.0.0",
+  "description": "Jira REST access with the token from ~/.config/magik/jira.env where the MCP falls short: downloading attachments, reading and writing a field as plain text (API v2).",
+  "author": {
+    "name": "magik092"
+  }
+}

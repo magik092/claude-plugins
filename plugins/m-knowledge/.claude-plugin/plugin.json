@@ -1,0 +1,6 @@
+{
+  "name": "m-knowledge",
+  "version": "1.0.0",
+  "description": "The developer's knowledge protocol in every session: a private vault (+ an optional shared one), the repo's Current Focus, a map of spaces, knowledge about tasks and topics from the message; config ~/.config/magik/knowledge.json.",
+  "author": { "name": "magik092" }
+}

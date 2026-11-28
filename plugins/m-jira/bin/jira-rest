@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Jira REST with the token from ~/.config/magik/jira.env (JIRA_SITE, JIRA_EMAIL, JIRA_TOKEN).
+# Subcommands:
+#   attachment <attachment_id> <target_file>      downloads an attachment
+#   get-field  <ISSUE-KEY> <field>                prints the field value as text (API v2)
+#   set-field  <ISSUE-KEY> <field> <content_file> writes the field as text (API v2)
+# --dry-run (first argument): prints the request without sending it and without the token.
+# Codes: 0 OK, 1 HTTP error, 2 bad arguments, 3 missing/incomplete token, 4 no Python 3.
+set -euo pipefail
+
+dry=0; [[ "${1:-}" == "--dry-run" ]] && { dry=1; shift; }
+cmd="${1:-}"; shift || true
+
+usage() { sed -n '3,7p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+# character classes instead of [A-Z]/[a-z]: in Git Bash ranges depend on the locale and match both cases
+key_ok()   { [[ "$1" =~ ^[[:upper:]][[:upper:][:digit:]_]+-[[:digit:]]+$ ]] || { echo "jira-rest: bad issue key '$1'" >&2; exit 2; }; }
+field_ok() { [[ "$1" =~ ^(customfield_[[:digit:]]+|[[:lower:]][[:alpha:]]*)$ ]] || { echo "jira-rest: bad field '$1'" >&2; exit 2; }; }
+
+load_env() {
+  local f="${MAGIK_CONFIG_DIR:-$HOME/.config/magik}/jira.env"
+  if [[ $dry -eq 1 ]]; then JIRA_SITE="${JIRA_SITE:-https://example.atlassian.net}"; return; fi
+  [[ -r "$f" ]] || { echo "NO_TOKEN: $f (see the jira-rest skill, Setup section)" >&2; exit 3; }
+  # a file saved on Windows: strip the BOM and \r (CRLF would leave \r in the values)
+  local content; content="$(<"$f")"; content="${content#$'\xEF\xBB\xBF'}"
+  # eval, not source <(...): bash 3.2 on macOS silently loads nothing from process substitution
+  set -a; eval "${content//$'\r'/}"; set +a
+  for v in JIRA_SITE JIRA_EMAIL JIRA_TOKEN; do
+    [[ -n "${!v:-}" ]] || { echo "NO_TOKEN: empty $v in $f" >&2; exit 3; }
+  done
+  JIRA_SITE="${JIRA_SITE%/}"
+}
+
+# python3 / python / py -3 (on Windows `python3` is often just an alias to the Microsoft Store)
+py() {
+  local c
+  for c in python3 python; do
+    if command -v "$c" >/dev/null && "$c" -c 'import sys; sys.exit(sys.version_info[0] < 3)' 2>/dev/null; then "$c" "$@"; return; fi
+  done
+  if command -v py >/dev/null; then py -3 "$@"; return; fi
+  echo "jira-rest: Python 3 is required" >&2; exit 4
+}
+
+case "$cmd" in
+  attachment)
+    id="${1:-}"; out="${2:-}"
+    [[ "$id" =~ ^[0-9]+$ && -n "$out" ]] || usage
+    load_env
+    url="$JIRA_SITE/rest/api/3/attachment/content/$id"
+    [[ $dry -eq 1 ]] && { echo "GET $url -> $out"; exit 0; }
+    code=$(curl -sL -u "$JIRA_EMAIL:$JIRA_TOKEN" -o "$out" -w '%{http_code}' "$url")
+    [[ "$code" == 200 && -s "$out" ]] || { rm -f "$out"; echo "jira-rest: HTTP $code for attachment $id" >&2; exit 1; }
+    echo "$out"
+    ;;
+  get-field)
+    key="${1:-}"; field="${2:-}"; [[ -n "$key" && -n "$field" ]] || usage
+    key_ok "$key"; field_ok "$field"; load_env
+    url="$JIRA_SITE/rest/api/2/issue/$key?fields=$field"
+    [[ $dry -eq 1 ]] && { echo "GET $url"; exit 0; }
+    tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT
+    code=$(curl -s -u "$JIRA_EMAIL:$JIRA_TOKEN" -o "$tmp" -w '%{http_code}' "$url")
+    [[ "$code" == 200 ]] || { echo "jira-rest: HTTP $code ($key $field)" >&2; exit 1; }
+    py -c 'import json,sys
+sys.stdout.reconfigure(encoding="utf-8")
+v=json.load(open(sys.argv[1],encoding="utf-8"))["fields"].get(sys.argv[2])
+sys.stdout.write("" if v is None else (v if isinstance(v,str) else json.dumps(v,ensure_ascii=False)))' "$tmp" "$field"
+    ;;
+  set-field)
+    key="${1:-}"; field="${2:-}"; src="${3:-}"; [[ -n "$key" && -n "$field" && -r "$src" ]] || usage
+    key_ok "$key"; field_ok "$field"; load_env
+    body=$(py -c 'import json,sys; sys.stdout.reconfigure(encoding="utf-8"); print(json.dumps({"fields":{sys.argv[1]:open(sys.argv[2],encoding="utf-8").read()}},ensure_ascii=False))' "$field" "$src")
+    url="$JIRA_SITE/rest/api/2/issue/$key"
+    [[ $dry -eq 1 ]] && { echo "PUT $url"; echo "$body"; exit 0; }
+    code=$(curl -s -u "$JIRA_EMAIL:$JIRA_TOKEN" -X PUT -H 'Content-Type: application/json' --data-binary "$body" -o /dev/null -w '%{http_code}' "$url")
+    [[ "$code" == 204 || "$code" == 200 ]] || { echo "jira-rest: HTTP $code when writing $key $field" >&2; exit 1; }
+    echo "OK $key $field"
+    ;;
+  *) usage ;;
+esac

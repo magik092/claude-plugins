@@ -1,0 +1,26 @@
+{
+  "name": "magik092",
+  "owner": {
+    "name": "magik092"
+  },
+  "metadata": {
+    "description": "Claude Code plugins for a developer's everyday work."
+  },
+  "plugins": [
+    {
+      "name": "m-connections",
+      "source": "./plugins/m-connections",
+      "description": "MCP servers (Sentry, Bitbucket) with secrets in ~/.config/magik/*.env"
+    },
+    {
+      "name": "m-jira",
+      "source": "./plugins/m-jira",
+      "description": "Jira REST with the user's token: attachments, fields as text (API v2)"
+    },
+    {
+      "name": "m-knowledge",
+      "source": "./plugins/m-knowledge",
+      "description": "The developer's knowledge protocol (private vault + optional shared one) in every session"
+    }
+  ]
+}
